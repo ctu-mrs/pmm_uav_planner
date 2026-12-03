@@ -224,20 +224,24 @@ namespace pmm {
 
         // compute and optimize trajectory
         PMM_MG_Trajectory3D mp_tr(waypoints, init_vel, min_per_axis_acc_vec, max_per_axis_acc_vec, max_per_axis_vel_vec);
-        if (debug){std::cout << "Original trajectory duration: " << mp_tr.duration() << " s." << std::endl;}
-        mp_tr.optimize_velocities_at_positions(GD_alpha, GD_alpha_red_fctr, GD_alpha_min_thr, GD_max_iter, dT_precision, drag);
+        if (mp_tr._exists) {
+            if (debug){std::cout << "Original trajectory duration: " << mp_tr.duration() << " s." << std::endl;}
+            mp_tr.optimize_velocities_at_positions(GD_alpha, GD_alpha_red_fctr, GD_alpha_min_thr, GD_max_iter, dT_precision, drag);
+        }
 
         // recompute trajectory using limited thrust decomposition
-        std::vector<Vector<3>> v = mp_tr.get_current_velocities();
+        std::vector<Vector<3>> v = mp_tr._exists ? mp_tr.get_current_velocities() : init_vel;
         PMM_MG_Trajectory3D mp_tr_o(wpts, v, max_acc_norm, max_vel_norm, TD_max_iter, TD_acc_precision, drag, debug);
 
-        if (debug){std::cout << "Optimized trajectory duration after first optimization run with thrust decomposition: " << mp_tr_o.duration()  << " s." << std::endl;}
+        if (mp_tr_o._exists) {
+            if (debug){std::cout << "Optimized trajectory duration after first optimization run with thrust decomposition: " << mp_tr_o.duration()  << " s." << std::endl;}
 
-        // Second optimization run
-        if (scnd_round_optim){
-            mp_tr_o.optimize_velocities_at_positions(GD_alpha_2nd_rnd, GD_alpha_red_fctr_2nd_rnd, GD_alpha_min_thr_2nd_rnd,
-                                                    GD_max_iter_2nd_rnd, dT_precision, drag);
-            if (debug){std::cout << "Optimized trajectory duration after second optimization run with thrust decomposition: " << mp_tr_o.duration()  << " s." << std::endl<< std::endl;}
+            // Second optimization run
+            if (scnd_round_optim){
+                mp_tr_o.optimize_velocities_at_positions(GD_alpha_2nd_rnd, GD_alpha_red_fctr_2nd_rnd, GD_alpha_min_thr_2nd_rnd,
+                                                        GD_max_iter_2nd_rnd, dT_precision, drag);
+                if (debug){std::cout << "Optimized trajectory duration after second optimization run with thrust decomposition: " << mp_tr_o.duration()  << " s." << std::endl<< std::endl;}
+            }
         }
         
         this->copy_trajectory(mp_tr_o);
@@ -316,6 +320,8 @@ namespace pmm {
             }
 
             int seg_idx = 0;
+            int seg_backtracks = 0;
+            constexpr int max_seg_backtracks = 32;
             for (int seg = 1; seg < (this->n_segments); seg++){
                 if (iter % 2 == 1){
                     seg_idx = (this->n_segments)-seg;
@@ -482,6 +488,11 @@ namespace pmm {
                     }
                 }
                 
+                if (!axis_vel_updated_flag.any()) {
+                    seg_backtracks = 0;
+                    continue;
+                }
+
                 // Keep track of segment duration for comparison with updated values
                 Scalar seg1_time_old = this->segment_duration(seg_idx-1, 0);
                 Scalar seg2_time_old = this->segment_duration(seg_idx, 0);
@@ -571,10 +582,20 @@ namespace pmm {
                     }
                     // start from previous values
                     v_new[3*seg_idx] = v_last[3*seg_idx];
-                    this->updateTrajectoryGivenVelocities(v_new[3*seg_idx], seg_idx, equalize_time, true, drag);
-                    seg--;
+                    const int restore_succ = this->updateTrajectoryGivenVelocities(
+                        v_new[3*seg_idx], seg_idx, equalize_time, true, drag);
+                    if (restore_succ != 1 || !this->_exists) {
+                        return iter;
+                    }
+                    if (this->_update_vel_flag[seg_idx].any() && ++seg_backtracks <= max_seg_backtracks) {
+                        seg--;
+                    } else {
+                        gd_step_vec = Vector<3>(gd_step, gd_step, gd_step);
+                        seg_backtracks = 0;
+                    }
                 } else {
                     gd_step_vec = Vector<3>(gd_step, gd_step, gd_step);
+                    seg_backtracks = 0;
                 }
             }
 
@@ -865,7 +886,9 @@ namespace pmm {
         }
         
         int succ = 1;
+        const bool thrust_limit = _thrust_limit_flag;
         this->reset();
+        _thrust_limit_flag = thrust_limit;
         for (int i = 0; i < n_segments; i++) {
             // recompute trajectory segment and update trajectory values
             QuadState start_conf;

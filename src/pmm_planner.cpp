@@ -92,6 +92,10 @@ void PmmPlanner::generateTrajectory(laser_msgs::msg::ReferenceState start_waypoi
       pmm_trajectory_capsule_.second_run_max_iter, pmm_trajectory_capsule_.second_run_alpha, pmm_trajectory_capsule_.second_run_alpha_reduction_factor,
       pmm_trajectory_capsule_.second_run_alpha_min_threshold, pmm_trajectory_capsule_.use_drag, false);
 
+  if (!mp_tr._exists) {
+    throw std::runtime_error("PMM failed to generate a feasible trajectory");
+  }
+
   std::vector<pmm::Vector<3>> p_s;
   std::vector<pmm::Vector<3>> v_s;
   std::vector<pmm::Vector<3>> a_s;
@@ -189,6 +193,10 @@ void PmmPlanner::generateTrajectory(laser_msgs::msg::ReferenceState start_waypoi
                                  pmm_trajectory_capsule_.run_second_opt, pmm_trajectory_capsule_.second_run_max_iter, pmm_trajectory_capsule_.second_run_alpha,
                                  pmm_trajectory_capsule_.second_run_alpha_reduction_factor, pmm_trajectory_capsule_.second_run_alpha_min_threshold,
                                  pmm_trajectory_capsule_.use_drag, false);
+
+  if (!mp_tr._exists) {
+    throw std::runtime_error("PMM failed to generate a feasible trajectory");
+  }
 
   std::vector<pmm::Vector<3>> p_s;
   std::vector<pmm::Vector<3>> v_s;
