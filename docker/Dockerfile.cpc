@@ -1,0 +1,20 @@
+# Baseline image: CPC (Foehn et al., Science Robotics 2021, uzh-rpg/rpg_time_optimal), the full-quadrotor
+# time-optimal planner compared against in Table I of the PMM paper. CasADi 3.5.5 + IPOPT/MUMPS (open).
+#
+# Build (from the repo root):
+#   docker build --progress=plain -f docker/Dockerfile.cpc -t osrr/ctu-mrs__pmm_uav_planner:cpc .
+# Run CPC on one of the PMM maps (default: cuboid), writes /out/cpc_<map>.csv:
+#   docker run --rm --name osrr_pmm_cpc -v $PWD/out:/out osrr/ctu-mrs__pmm_uav_planner:cpc cuboid [nodes_per_gate=30] [tol=0.3] [vel_guess=3.0]
+# Quadrotor: m = 1.21 kg, collective thrust limited to 34.32 m/s^2 (3.5 g) as in the paper; inertia,
+# body-rate limits and torque coefficient are NOT given in the paper -> rpg_time_optimal defaults used.
+FROM ubuntu:20.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install --no-cache-dir casadi==3.5.5 numpy==1.20.2 PyYAML==5.4.1 pandas==1.2.4 matplotlib==3.4.1 Pillow==8.2.0 scipy==1.6.3
+RUN git clone -q https://github.com/uzh-rpg/rpg_time_optimal.git /opt/rpg_time_optimal \
+    && cd /opt/rpg_time_optimal && git checkout -q f5541b6 && rm -rf .git
+COPY config/waypoints /pmm/config/waypoints
+COPY docker/cpc/run_cpc.py /pmm/docker/cpc/run_cpc.py
+ENTRYPOINT ["python3", "/pmm/docker/cpc/run_cpc.py"]
+CMD ["cuboid"]
